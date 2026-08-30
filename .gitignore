@@ -1,0 +1,45 @@
+### Build ###
+target/
+build/
+!**/src/main/**/target/
+!**/src/test/**/target/
+!**/src/main/**/build/
+!**/src/test/**/build/
+HELP.md
+.mvn/wrapper/maven-wrapper.jar
+
+### IDE ###
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+/nbproject/private/
+/nbbuild/
+/nbdist/
+/.nb-gradle/
+
+### Nunca versionar ###
+# Chaves de acesso entre as maquinas do experimento.
+ssh/
+*.pem
+*.key
+# Empacotamentos redundantes.
+*.zip
+
+### Evidencias ###
+# NAO ignorar runs/: as evidencias da bateria final fazem parte do repositorio.
+# Ver runs/LEIA-ME.md.
+
+### Documento do TCC ###
+# Nome de arquivo e metadados carregam nome e matricula dos autores.
+*.pdf
+# Arquivos de PID deixados pelos coletores durante o run.
+.pid_*

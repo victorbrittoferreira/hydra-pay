@@ -1,0 +1,48 @@
+=== coleta pos-drenagem: 2026-08-23T20:38:36-03:00 | sistema=mono | db=hydra_monolith ===
+
+--- 1. contagem final e duplicidade (GATE) ---
+ transacoes | chaves_distintas | duplicatas 
+------------+------------------+------------
+     878978 |           878978 |          0
+(1 row)
+
+--- 2. por status ---
+  status   | count  |      soma      
+-----------+--------+----------------
+ COMPLETED | 878978 | 196,048,810.86
+(1 row)
+
+--- 3. invariante contabil (GATE) ---
+    soma_total    | contas 
+------------------+--------
+ 5,000,000,000.00 |  50000
+(1 row)
+
+--- 4. partida dobrada por conta: alguma divergente? (GATE, esperado 0) ---
+ contas_divergentes 
+--------------------
+                  0
+(1 row)
+
+--- 5. transacao recusada moveu dinheiro? (GATE, esperado 0) ---
+ partidas_em_recusadas 
+-----------------------
+                     0
+(1 row)
+
+--- 7. hot wallet: creditos e debitos por conta ---
+  conta   |    saldo     | creditos | debitos 
+----------+--------------+----------+---------
+ 00049999 | 6,015,656.45 |    57286 |   30680
+ 00050000 | 5,888,905.37 |    56943 |   30794
+ 00049998 | 5,844,558.56 |    57023 |   30657
+ 00045817 | 94,107.55    |       24 |      30
+ 00001711 | 102,275.20   |       22 |      32
+ 00017637 | 92,642.67    |       27 |      27
+ 00018336 | 100,216.81   |       22 |      31
+ 00010254 | 107,517.36   |       25 |      28
+(8 rows)
+
+--- 8. containers: restart e OOM ---
+/hydra-pay-monolith-app-1 restarts=0 oom=false
+/hydra-pay-monolith-postgres-1 restarts=0 oom=false

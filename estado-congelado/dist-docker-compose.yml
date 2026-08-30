@@ -1,0 +1,305 @@
+services:
+  postgres:
+    image: postgres:16
+    command: postgres -c max_connections=500 -c shared_buffers=128MB -c synchronous_commit=on
+    environment:
+      POSTGRES_DB: hydra_distributed
+      POSTGRES_USER: hydra
+      POSTGRES_PASSWORD: hydra
+    ports:
+      - "5433:5432"
+    deploy:
+      resources:
+        limits:
+          cpus: '1.1'
+          # 287M -> 250M em 02/08: -37M para o gateway.
+          memory: 250M
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U hydra -d hydra_distributed" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    volumes:
+      # Watermark de memória — ver rabbitmq.conf para o porquê (o RabbitMQ não é
+      # container-aware e sem isso nunca aplica flow control). A variável de ambiente
+      # equivalente NÃO serve: a imagem 3.13 a considera depreciada e não sobe.
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/20-hydra.conf:ro
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    deploy:
+      resources:
+        limits:
+          # cpus 0.9 -> 0.8 em 02/08: 0.1 movido para notification
+          # 0.8 -> 0.9 em 17/08: 0.1 vindo do gateway. Era o servico mais apertado
+          # de CPU do sistema (p95 71,7% de 80% = 90% do teto) na janela limpa do
+          # run 23:44 — ver nota no gateway. As leituras baixas (33%, 18%) que
+          # sugeriam folga eram POSTERIORES ao alarme, com tudo estrangulado.
+          cpus: '0.8'
+          # 178M -> 225M em 02/08: +27M gateway, +5M ledger, +15M notification.
+          # 225M -> 250M -> 200M em 02/08 (teste manual): -50M de volta para o gateway.
+          # 200M -> 230M em 02/08: +30M vindos do notification (ver nota lá).
+          # 230M -> 290M em 03/08: +60M vindos do gateway. A 400 rps o rabbitmq picou em
+          # 209,5 MiB (91,1% de 230M) — o container mais próximo do limite de todos. Além
+          # disso há ~28 MiB de diferença entre o que o RabbitMQ contabiliza internamente
+          # (watermark 181 MiB, que NÃO disparou) e o que o cgroup cobra (209,5 MiB): sem
+          # essa folga, a 800 rps o kernel pode matá-lo antes do flow control agir.
+          # 290M -> 260M -> 290M em 03/08: revertido. Os 30M cedidos ao redis degradaram o
+          # sistema inteiro (ver nota no command do redis). 290M é o valor validado no run 0103.
+          # 290M -> 333M em 17/08: +25M do notification, +18M do ledger. Doadores
+          # escolhidos por folga ABSOLUTA medida no run 19:02 — gateway (0,0),
+          # postgres (3,8) e redis (0,4) nao tinham o que ceder.
+          # Objetivo: NAO evitar o alarme (tres runs provaram que ele vem aos
+          # ~10min), e sim afastar a memoria do limiar para o alarme parar de
+          # PISCAR. No run 00:18 foram 14 transicoes on/off em 8,4 min; no 19:02,
+          # com mais folga de heap, foi 1. Cada transicao bloqueia publicadores.
+          #
+          # 19/08 — 300M REVERTIDO para 333M. O commit 331fd5c tirou 33 MiB daqui
+          # e quebrou, sem perceber, a regra que o proprio rabbitmq.conf documenta:
+          # o watermark TEM de acompanhar o tamanho do container. O watermark ficou
+          # em 235MB (224,1 MiB) enquanto o container caiu para 300M, derrubando a
+          # margem de ~51 MiB para ~18 MiB. Medido nos dois runs seguintes: pico de
+          # 274,5 MiB (uniforme) e 282,7 MiB (realista) num container de 300M, ou
+          # seja 91,5% e 94,2% do limite do cgroup. Com 333M esses mesmos picos sao
+          # 82,4% e 84,9%. O alarme passou a piscar 14 e 44 vezes.
+          memory: 290M
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    # maxmemory 150mb -> 50mb em 02/08: o teto de eviction (150mb) estava ACIMA do limite
+    # do container (75M), então o allkeys-lru nunca chegava a agir — o Redis crescia até
+    # morrer em vez de despejar chave. Foi o que derrubou o Redis às 20:57 (RestartCount=1,
+    # dataset de 82,55MB no RDB recarregado) e disparou a rajada de OOM no gateway.
+    # REVERTIDO em 03/08: 60mb/105M voltou para 50mb/75M. O aumento reduziu a eviction de
+    # 109.552 para 82.588 chaves (-25%), mas PIOROU o sistema: os 30M vieram do rabbitmq, que
+    # a 800 rps passou a usar 231 MiB (88,7% de 260M) contra 208 MiB antes, com CPU encostando
+    # no teto (81,6 de 80). Resultado no run 0120 vs 0103, mesma taxa: p95 79,6 -> 142,6 ms,
+    # fila 510 -> 887, dropped 68 -> 162. A eviction nunca causou falha (chaves únicas, sem
+    # replay), então era ganho cosmético pago com memória de um componente no limite.
+    # 50mb -> 60mb em 20/08, junto com o container indo de 85M para 90M.
+    # ARITMETICA, do que foi medido e nao suposto: com maxmemory 50mb o
+    # used_memory picou em 50,03M e o CONTAINER em 69,4 MiB -- ou seja, o
+    # processo custa ~19,4 MiB alem do conjunto de dados (alocador,
+    # fragmentacao, buffers de cliente). Em 90M: 60 + 19,4 = ~79 MiB, deixando
+    # ~11 MiB de margem.
+    # MOTIVO: com 50mb o run de 15min despejou 784.805 chaves de idempotencia
+    # (ver ACHADOS A15/A18). O TTL declarado e PT10M mas o real era de segundos.
+    # 60mb amplia a janela em ~20%; NAO a resolve -- conter 540 mil chaves
+    # exigiria ~490 MB, que nao existem no orcamento de 2500 MiB.
+    command: redis-server --maxmemory 80mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.20'
+          # 100M -> 75M em 02/08: -25% (25M) para o postgres.
+          # 75M -> 105M -> 75M em 03/08: revertido, ver nota no maxmemory acima.
+          memory: 110M
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  gateway:
+    build: .
+    environment:
+      logging.level.root: WARN
+      logging.level.org.springframework.web: WARN
+      HYDRA_ROLE: gateway
+      HYDRA_DB_URL: jdbc:postgresql://postgres:5432/hydra_distributed
+      HYDRA_DB_USER: hydra
+      HYDRA_DB_PASSWORD: hydra
+      HYDRA_RABBIT_HOST: rabbitmq
+      HYDRA_RABBIT_USER: guest
+      HYDRA_RABBIT_PASSWORD: guest
+      HYDRA_REDIS_CACHE_ENABLED: ${HYDRA_REDIS_CACHE_ENABLED:-true}
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SERVER_PORT: 8081
+      # Xmx 600m revertido para 420m em 02/08: o cache.channel.size voltou a 50
+      # (ver application.yml); mesmo com heap maior, o gateway ainda estourava o
+      # próprio container (867M) sob RATE=1000/4min — não era um problema de heap,
+      # é falta de limite de concorrência no publisher.
+      # 420m -> 543m -> 519m em 02/08 (teste manual): padrão do distribuído agora é
+      # 60% do limite do container (865M, após +50M vindo do rabbitmq). Revisita valor
+      # próximo ao 600m já revertido acima; se o container voltar a estourar, o suspeito
+      # é o mesmo (falta de backpressure no publisher), não o heap.
+      # 519m -> 455m em 16/08. A formula estava usando nao-heap medido EM REPOUSO
+      # (225,9 MiB). Medicao do monolito sob carga mostrou que o nao-heap cresce
+      # ~57 MiB com a carga (buffers de socket por conexao, stacks de carrier
+      # threads, pico de GC): 208,4 ocioso -> 265,5 sob carga.
+      # No run das 19:02 o gateway bateu 100,0% de 805 MiB — nao era peculiaridade
+      # dele, era a formula com o parametro errado.
+      # 455m -> 440m em 17/08, agora com nao-heap MEDIDO por /proc/1/smaps sob
+      # carga, nao derivado do RSS do container. O derivado errava:
+      #   gateway      derivado 286,0  ->  medido 301,2 MiB   (-15)
+      #   ledger       derivado 254,1  ->  medido 302,5 MiB   (-48)
+      #   notification derivado 255,2  ->  medido 236,6 MiB   (+19)
+      #   heap = 805 - 301,2 - 60 = 443,8  ->  440m
+      JAVA_TOOL_OPTIONS: "-Xms519m -Xmx519m -XX:+UseG1GC -XX:ActiveProcessorCount=1 -Dcom.fasterxml.jackson.core.util.BufferRecyclers.trackReusableBuffers=false"
+    deploy:
+      resources:
+        limits:
+          # cpus 1.1 -> 0.9 em 02/08: -0.1 para notification, -0.1 para ledger
+          # 0.9 -> 0.8 em 17/08: 0.1 para o rabbitmq. Auditoria de utilizacao na
+          # janela limpa do run 23:44 (155 amostras, antes do alarme):
+          #   rabbitmq     p95 71,7% de 80%  = 90% do teto  <- mais apertado
+          #   postgres     p95 76,6% de 90%  = 85%
+          #   ledger       p95 73,5% de 100% = 73%
+          #   gateway      p95 63,1% de 90%  = 70%  <- maior folga absoluta
+          # Tira de quem tem folga e da para quem esta no limite. Total 4,0.
+          cpus: '0.8'
+          # 620M revertido para 770M em 02/08: o corte causou OutOfMemoryError real sob
+          # RATE=1000 (68% de uso a idle não significa 68% sob carga real — engano meu).
+          # memory: 780M -> 770M -> 830M -> 867M -> 840M -> 815M -> 865M em 02/08:
+          # +50M vindo do rabbitmq (teste manual).
+          # 865M -> 805M em 03/08: -60M para o rabbitmq. Doador escolhido por ter a maior
+          # folga ABSOLUTA (pico de 686,8 MiB a 400 rps, 178 MiB livres). Pior caso continua
+          # coberto: heap 519m + não-heap medido 226 MiB = 745 MiB, restando 60 MiB de margem.
+          memory: 855M
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+      # actuator em connector proprio; 9091 no host para nao colidir com o mono (9092)
+      - "9091:9090"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:9090/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+
+  ledger:
+    build: .
+    environment:
+      HYDRA_ROLE: ledger
+      HYDRA_DB_URL: jdbc:postgresql://postgres:5432/hydra_distributed
+      HYDRA_DB_USER: hydra
+      HYDRA_DB_PASSWORD: hydra
+      HYDRA_RABBIT_HOST: rabbitmq
+      HYDRA_RABBIT_USER: guest
+      HYDRA_RABBIT_PASSWORD: guest
+      HYDRA_REDIS_CACHE_ENABLED: ${HYDRA_REDIS_CACHE_ENABLED:-true}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SERVER_PORT: 8081
+      SPRING_RABBITMQ_LISTENER_SIMPLE_MAX_CONCURRENCY: "20"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"
+      # 280m -> 433m -> 390m -> 360m em 02/08. A regra de percentual foi abandonada:
+      # medição via /proc/1/smaps mostrou não-heap ~227 MiB (metaspace, code cache,
+      # estruturas do G1, buffers diretos) — praticamente constante entre os serviços,
+      # independente do tamanho da heap. Com 390m o pior caso era 389+227 = 616 MiB
+      # contra limite de 650M (34 MB de margem), insuficiente sob carga.
+      # Regra atual: heap = limite - overhead_medido - margem => 650 - 227 - 60 = 363 -> 360m.
+      # 360m -> 335m em 16/08, mesma correcao do gateway (ver nota la).
+      #   nao-heap sob carga, derivado do pico: 614,1 - 360 = 254,1 MiB
+      #   heap = 650 - 254,1 - 60 = 335,9  ->  335m
+      JAVA_TOOL_OPTIONS: "-Xms360m -Xmx360m -XX:+UseG1GC -XX:ActiveProcessorCount=1"
+    deploy:
+      resources:
+        limits:
+          # cpus 0.8 -> 0.9 em 02/08: +0.1 vindo do gateway
+          # 0.9 -> 1.0 em 03/08: +0.1 vindo do notification. O ledger é o gargalo medido:
+          # a 600 rps ficou com p95 de 86,3% (96% da própria fatia) e a fila de commands
+          # picou em 454 mensagens, contra 196 a 400 rps e 6 a 200 rps — ele acumula
+          # atraso de forma crescente. É quem liquida, então é onde a CPU rende.
+          cpus: '0.9'
+          # 655M -> 650M em 02/08: -5M para o rabbitmq.
+          # 650M -> 632M em 17/08: -18M para o rabbitmq. Pico de 614,2 MiB no run 19:02
+          # com o mesmo heap de 360m. Sobram 17,8 MiB acima do pico.
+          memory: 610M
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:9090/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+
+  notification:
+    build: .
+    environment:
+      logging.level.root: WARN
+      logging.level.org.springframework.web: WARN
+      HYDRA_ROLE: notification
+      HYDRA_DB_URL: jdbc:postgresql://postgres:5432/hydra_distributed
+      HYDRA_DB_USER: hydra
+      HYDRA_DB_PASSWORD: hydra
+      HYDRA_RABBIT_HOST: rabbitmq
+      HYDRA_RABBIT_USER: guest
+      HYDRA_RABBIT_PASSWORD: guest
+      HYDRA_REDIS_CACHE_ENABLED: ${HYDRA_REDIS_CACHE_ENABLED:-true}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
+      # 128m -> 307m -> 276m -> 128m em 02/08: volta ao valor originalmente validado.
+      # Com 276m a configuração era aritmeticamente impossível: heap reservada 275 MiB +
+      # não-heap medido 216 MiB = 491 MiB contra limite de 460M. Sobrevivia ocioso só por
+      # não ter tocado toda a heap (212,8 de 275 MiB); sob carga seria OOM-kill do kernel.
+      # Regra atual: heap = limite - overhead_medido - margem => 460 - 216 - 60 = 184m;
+      # adotado 128m (já validado) por ser o menor container e o de menor folga relativa.
+      # 128m -> 114m em 16/08, mesma correcao do gateway (ver nota la).
+      #   nao-heap sob carga, derivado do pico: 383,2 - 128 = 255,2 MiB
+      #   heap = 430 - 255,2 - 60 = 114,8  ->  114m
+      # Observar: 255 MiB de nao-heap para um heap de 114m confirma que o nao-heap
+      # NAO escala com o heap — e a base inteira da formula.
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx128m -XX:+UseG1GC -XX:ActiveProcessorCount=1"
+    deploy:
+      resources:
+        limits:
+          # cpus 0.1 -> 0.2 -> 0.3 em 02/08: 0.1 do rabbitmq, +0.1 do gateway
+          # 0.3 -> 0.2 em 03/08: -0.1 para o ledger. Doador com folga medida: a 600 rps o
+          # p95 foi 13,1% (44% da fatia de 30%) e a fila de notifications picou em apenas
+          # 6 mensagens. Só o pico isolado de 30,4% passa a ser estrangulado.
+          cpus: '0.20'
+          # 365M -> 415M -> 475M -> 460M -> 430M em 02/08: -30M para o rabbitmq.
+          # 30M é o máximo defensável: pico medido a 400 rps foi 365,7 MB (79,5% de 460M),
+          # e a necessidade calculada é heap 128 + não-heap 210 + crescimento sob carga ~28
+          # = 366 MB. Com 430M restam ~64 MB de margem sobre o pico observado.
+          # 430M -> 405M em 17/08: -25M para o rabbitmq. No run 19:02 (mesmos heaps
+          # de agora) o notification picou em 383,1 MiB, deixando 46,9 MiB parados —
+          # a maior folga absoluta do sistema. Sobram 21,9 MiB acima do pico.
+          memory: 385M
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:9090/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped

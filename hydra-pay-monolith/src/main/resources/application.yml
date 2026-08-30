@@ -1,0 +1,105 @@
+spring:
+  application:
+    name: hydra-pay-monolith
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${HYDRA_DB_URL:jdbc:postgresql://localhost:5432/hydra_monolith}
+    username: ${HYDRA_DB_USER:hydra}
+    password: ${HYDRA_DB_PASSWORD:hydra}
+    # hikari:
+    #   pool-name: HydraHikariPool
+    #   maximum-pool-size: ${HYDRA_DB_POOL_MAX:30}
+    #   minimum-idle: ${HYDRA_DB_POOL_MIN:5}
+    #   connection-timeout: ${HYDRA_DB_POOL_CONN_TIMEOUT_MS:30000}
+    #   idle-timeout: ${HYDRA_DB_POOL_IDLE_TIMEOUT_MS:600000}
+    #   max-lifetime: ${HYDRA_DB_POOL_MAX_LIFETIME_MS:1800000}
+    #   leak-detection-threshold: ${HYDRA_DB_POOL_LEAK_DETECT_MS:0}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  sql:
+    init:
+      mode: always
+      platform: postgres
+
+server:
+  port: ${SERVER_PORT:8080}
+  tomcat:
+    # Backpressure / controle de admissão (02/08). Aplicado de forma IDÊNTICA no
+    # distribuído — mesma política, arquiteturas diferentes.
+    # Com virtual threads não há pool de threads limitando concorrência: cada requisição
+    # em voo segura buffers de socket no heap, e nada impede 4.000 VUs entrarem juntas.
+    # Foi essa concorrência ilimitada que produziu o OutOfMemoryError, não o tamanho do heap.
+    # 1000 -> 1500 em 02/08. A derivação original ("1s de chegadas a RATE=1000") estava
+    # errada: confundia taxa de chegada com concorrência de conexões. Com keep-alive, o
+    # número de conexões é o de VUs do cliente, não a taxa.
+    # Regra atual: teto = demanda máxima de conexões do gerador + margem. O k6-stress.js
+    # pré-aloca 200 VUs (warmup) + 1000 (stress) = 1200, independentemente do RATE — e as
+    # VUs do warmup seguem segurando socket quando o stress começa. Com teto 1000, exatamente
+    # 200 requisições morriam no timeout de 30s, em ambos os runs (RATE=100 e RATE=200),
+    # sempre concentradas na transição warmup->stress. Artefato do teto, não do sistema.
+    # 1500 cobre 1200 + margem. Custo ~48 MB de buffers.
+    # A proteção contra o OOM original continua: aquele cenário usava k6-baseline.js, que
+    # pré-aloca até 4000 VUs.
+    max-connections: 1500
+    accept-count: 100
+
+management:
+  server:
+    # Actuator em connector próprio (02/08). Idêntico no distribuído.
+    # Na porta da aplicação, o healthcheck abre uma conexão NOVA a cada 10s e fica preso
+    # na backlog quando o max-connections satura — o container era marcado unhealthy
+    # enquanto processava normalmente (0 ERROR, fila drenada, 9% de CPU). Conector
+    # separado tem seu próprio limite de conexões, então o healthcheck nunca é privado
+    # de slot pelo tráfego da aplicação.
+    port: ${MANAGEMENT_SERVER_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        # 23/08: 'metrics' acrescentado, IDENTICO nos dois sistemas.
+        # POR QUE: nao havia como medir o heap efetivamente usado -- o actuator
+        # so expunha health/info e a imagem e JRE, sem jcmd. Sem esse numero,
+        # qualquer decisao sobre reduzir -Xmx e palpite. Medido em 22/08 que o
+        # NAO-HEAP domina (notification: 233 MiB de nao-heap contra 128m de
+        # heap), entao cortar heap pode liberar pouco e piorar o GC -- mas isso
+        # precisa ser confirmado por servico, nao assumido.
+        # CUSTO: o endpoint so responde quando consultado; nao ha coleta ativa.
+        # Consultar FORA da janela de carga para nao virar mais um caso de
+        # instrumentacao que interfere na medicao (ver A5).
+        include: health,info,metrics
+  tracing:
+    enabled: false
+    sampling:
+      probability: 1.0
+
+logging:
+  level:
+    root: WARN
+    org.springframework.web: WARN
+
+# ============================================================================
+# CONTROLE DE ADMISSAO (23/08, backlog 0-ZERO-H)
+# ============================================================================
+# Teto de requisicoes EM VOO no endpoint /payment. Acima dele, 503 imediato.
+#
+# POR QUE, com o numero (ACHADOS A25): o gateway servia em 245 ms mantendo 178
+# requisicoes simultaneas, com picos de 1.500, enquanto o k6 media p95 na casa
+# dos segundos. A espera estava na fila de admissao, nao no processamento -- o
+# pool de banco nunca teve fila (0 de 30). Virtual threads nao limitam admissao
+# e o gerador usa modelo aberto: sem freio, lentidao transitoria vira acumulo.
+#
+# DIMENSIONAMENTO: Lei de Little, L = lambda x W. A 1000 req/s com 245 ms de
+# servico, a concorrencia natural e ~245; o medido em regime saudavel foi 178.
+# 500 da ~2x de margem e limita a espera de fila a ~500 ms (N/X = 500/1000).
+#
+# IDENTICO no monolito (PROTOCOLO-EXPERIMENTAL.md regra 4). Desligar: 0.
+hydra:
+  admission:
+    max-in-flight: ${HYDRA_ADMISSION_MAX:500}

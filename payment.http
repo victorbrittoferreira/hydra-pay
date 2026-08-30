@@ -1,0 +1,43 @@
+### Hydra Pay — pagamento no MONOLITO (responde 201, ja liquidado)
+# As contas semeadas vao de 00000001-1111-1111-1111-111111111111
+# ate 00050000-1111-1111-1111-111111111111 (50.000 contas x R$ 100.000,00).
+POST http://localhost:8082/payment
+Content-Type: application/json
+Idempotency-Key: 123e4567-e89b-12d3-a456-426614174000
+
+{
+  "debitAccountId": "00000001-1111-1111-1111-111111111111",
+  "creditAccountId": "00000002-1111-1111-1111-111111111111",
+  "amount": 125.50,
+  "currency": "BRL"
+}
+
+### O MESMO envio, mesma Idempotency-Key: nao move dinheiro de novo
+POST http://localhost:8082/payment
+Content-Type: application/json
+Idempotency-Key: 123e4567-e89b-12d3-a456-426614174000
+
+{
+  "debitAccountId": "00000001-1111-1111-1111-111111111111",
+  "creditAccountId": "00000002-1111-1111-1111-111111111111",
+  "amount": 125.50,
+  "currency": "BRL"
+}
+
+### Pagamento no DISTRIBUIDO (responde 202, liquida depois no ledger)
+POST http://localhost:8081/payment
+Content-Type: application/json
+Idempotency-Key: 7f3d1c90-0000-4000-8000-000000000001
+
+{
+  "debitAccountId": "00000003-1111-1111-1111-111111111111",
+  "creditAccountId": "00000004-1111-1111-1111-111111111111",
+  "amount": 125.50,
+  "currency": "BRL"
+}
+
+### Health check — monolito
+GET http://localhost:9092/actuator/health
+
+### Health check — distribuido
+GET http://localhost:9091/actuator/health

@@ -1,0 +1,200 @@
+=== 2026-08-23T20:40:59-03:00 ===
+accounts|50000|0|50000|5328 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|0|0|0|16 kB
+transactions|0|0|0|16 kB
+=== 2026-08-23T20:41:29-03:00 ===
+accounts|50000|462|50000|5360 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|462|0|462|184 kB
+transactions|443|238|443|312 kB
+=== 2026-08-23T20:41:59-03:00 ===
+accounts|50000|4168|50000|5376 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|4168|0|4204|832 kB
+transactions|2187|2146|2187|760 kB
+=== 2026-08-23T20:42:29-03:00 ===
+accounts|50000|26280|50000|5472 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|26280|0|26316|4896 kB
+transactions|13411|13515|13411|4128 kB
+=== 2026-08-23T20:42:59-03:00 ===
+accounts|50000|58228|50000|5560 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|58228|0|58840|10 MB
+transactions|30002|29956|30250|8528 kB
+=== 2026-08-23T20:43:30-03:00 ===
+accounts|50000|92348|50000|5648 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|92348|0|92960|16 MB
+transactions|47153|47530|47401|13 MB
+=== 2026-08-23T20:44:00-03:00 ===
+accounts|50000|138196|50000|5720 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|138196|0|138814|24 MB
+transactions|71374|71121|71661|20 MB
+=== 2026-08-23T20:44:30-03:00 ===
+accounts|50000|181212|50000|5800 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|181212|0|181830|32 MB
+transactions|93341|93274|93628|26 MB
+=== 2026-08-23T20:45:00-03:00 ===
+accounts|50000|237908|50000|5880 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|237908|0|238670|41 MB
+transactions|122485|122478|122761|33 MB
+=== 2026-08-23T20:45:30-03:00 ===
+accounts|50000|294448|50000|5952 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|294448|0|295210|51 MB
+transactions|151422|151584|151698|41 MB
+=== 2026-08-23T20:46:00-03:00 ===
+accounts|50000|351394|50000|5984 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|351394|0|352084|62 MB
+transactions|181002|180968|181250|49 MB
+=== 2026-08-23T20:46:31-03:00 ===
+accounts|50000|401504|50000|6128 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|401504|0|402194|71 MB
+transactions|210103|206810|210351|58 MB
+=== 2026-08-23T20:47:01-03:00 ===
+accounts|50000|448548|50000|6176 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|448548|0|448780|78 MB
+transactions|239341|231026|239519|65 MB
+=== 2026-08-23T20:47:31-03:00 ===
+accounts|50000|492872|50000|6240 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|492872|0|493104|85 MB
+transactions|254233|253859|254219|70 MB
+=== 2026-08-23T20:48:01-03:00 ===
+accounts|50000|541354|50000|6320 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|541354|0|541614|94 MB
+transactions|281766|278864|281010|77 MB
+=== 2026-08-23T20:48:32-03:00 ===
+accounts|50000|591482|50000|6368 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|591482|0|591742|103 MB
+transactions|311555|304661|310407|86 MB
+=== 2026-08-23T20:49:02-03:00 ===
+accounts|50000|660070|50000|6432 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|660070|0|660644|115 MB
+transactions|341493|339996|339907|94 MB
+=== 2026-08-23T20:49:32-03:00 ===
+accounts|50000|716790|50000|6432 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|716790|0|717364|126 MB
+transactions|371411|369277|369450|101 MB
+=== 2026-08-23T20:50:02-03:00 ===
+accounts|50000|774302|50000|6600 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|774302|0|773994|136 MB
+transactions|401769|398940|398411|110 MB
+=== 2026-08-23T20:50:32-03:00 ===
+accounts|50000|830936|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|830936|0|830628|146 MB
+transactions|431407|428163|427566|118 MB
+=== 2026-08-23T20:51:03-03:00 ===
+accounts|50000|882064|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|882064|0|881964|154 MB
+transactions|460324|454458|456241|125 MB
+=== 2026-08-23T20:51:33-03:00 ===
+accounts|50000|931736|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|931736|0|931229|162 MB
+transactions|484482|480054|479572|131 MB
+=== 2026-08-23T20:52:03-03:00 ===
+accounts|50000|978590|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|978590|0|978083|170 MB
+transactions|510122|504239|504366|138 MB
+=== 2026-08-23T20:52:34-03:00 ===
+accounts|50000|1030344|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1030344|0|1029837|178 MB
+transactions|537351|530907|531244|145 MB
+=== 2026-08-23T20:53:04-03:00 ===
+accounts|50000|1076196|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1076196|0|1076801|186 MB
+transactions|561811|554501|554469|152 MB
+=== 2026-08-23T20:53:34-03:00 ===
+accounts|50000|1134190|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1134190|0|1134795|196 MB
+transactions|591682|584358|583774|161 MB
+=== 2026-08-23T20:54:04-03:00 ===
+accounts|50000|1190850|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1190850|0|1191455|207 MB
+transactions|621458|613544|613734|168 MB
+=== 2026-08-23T20:54:34-03:00 ===
+accounts|50000|1247258|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1247258|0|1247863|217 MB
+transactions|652403|642654|643280|174 MB
+=== 2026-08-23T20:55:05-03:00 ===
+accounts|50000|1304598|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1304598|0|1304601|227 MB
+transactions|681831|672174|670967|183 MB
+=== 2026-08-23T20:55:35-03:00 ===
+accounts|50000|1361402|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1361402|0|1361405|238 MB
+transactions|712812|701482|700906|192 MB
+=== 2026-08-23T20:56:05-03:00 ===
+accounts|50000|1413918|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1413918|0|1413921|248 MB
+transactions|742397|728503|730817|201 MB
+=== 2026-08-23T20:56:35-03:00 ===
+accounts|50000|1457944|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1457944|0|1457947|256 MB
+transactions|766749|751180|754811|208 MB
+=== 2026-08-23T20:57:06-03:00 ===
+accounts|50000|1492780|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1492780|0|1494492|262 MB
+transactions|782592|769171|771027|213 MB
+=== 2026-08-23T20:57:36-03:00 ===
+accounts|50000|1500334|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1500334|0|1502046|263 MB
+transactions|785680|773060|774008|213 MB
+=== 2026-08-23T20:58:06-03:00 ===
+accounts|50000|1502952|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1502952|0|1504664|264 MB
+transactions|787288|774403|775377|213 MB
+=== 2026-08-23T20:58:36-03:00 ===
+accounts|50000|1503010|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1503010|0|1504722|264 MB
+transactions|787322|774432|775402|213 MB
+=== 2026-08-23T20:59:06-03:00 ===
+accounts|50000|1503010|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1503010|0|1504722|264 MB
+transactions|787324|774432|775404|213 MB
+=== 2026-08-23T20:59:36-03:00 ===
+accounts|50000|1503010|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1503010|0|1504722|264 MB
+transactions|787324|774432|775404|213 MB
+=== 2026-08-23T21:00:06-03:00 ===
+accounts|50000|1503010|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1503010|0|1504722|264 MB
+transactions|787324|774432|775404|213 MB
+=== 2026-08-23T21:00:37-03:00 ===
+accounts|50000|1503010|50000|6608 kB
+idempotency_keys|0|0|0|32 kB
+ledger_entries|1503010|0|1504722|264 MB
+transactions|787324|774432|775404|213 MB

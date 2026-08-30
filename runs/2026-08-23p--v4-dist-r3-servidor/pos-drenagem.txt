@@ -1,0 +1,66 @@
+=== coleta pos-drenagem: 2026-08-23T21:39:01-03:00 | sistema=dist | db=hydra_distributed ===
+
+--- 1. contagem final e duplicidade (GATE) ---
+ transacoes | chaves_distintas | duplicatas 
+------------+------------------+------------
+     789287 |           789287 |          0
+(1 row)
+
+--- 2. por status ---
+       status       | count  |        soma        
+--------------------+--------+--------------------
+ COMPLETED          | 765712 | 170,631,911.71
+ INSUFFICIENT_FUNDS |  23575 | 235,749,976,425.00
+(2 rows)
+
+--- 3. invariante contabil (GATE) ---
+    soma_total    | contas 
+------------------+--------
+ 5,000,000,000.00 |  50000
+(1 row)
+
+--- 4. partida dobrada por conta: alguma divergente? (GATE, esperado 0) ---
+ contas_divergentes 
+--------------------
+                  0
+(1 row)
+
+--- 5. transacao recusada moveu dinheiro? (GATE, esperado 0) ---
+ partidas_em_recusadas 
+-----------------------
+                     0
+(1 row)
+
+--- 6. latencia PONTA A PONTA (so o dist tem updated_at) ---
+   n    | media_ms | p50_ms | p95_ms  | max_ms  
+--------+----------+--------+---------+---------
+ 765712 |   3527.4 |  543.7 | 23401.7 | 35251.7
+(1 row)
+
+--- 7. hot wallet: creditos e debitos por conta ---
+  conta   |    saldo     | creditos | debitos 
+----------+--------------+----------+---------
+ 00050000 | 4,864,160.89 |    49916 |   26768
+ 00049998 | 5,342,750.16 |    50039 |   26592
+ 00049999 | 5,290,991.23 |    49663 |   26895
+ 00037275 | 100,101.22   |       30 |      22
+ 00006172 | 97,058.05    |       22 |      26
+ 00010573 | 96,799.15    |       23 |      24
+ 00004179 | 95,942.50    |       25 |      22
+ 00045536 | 101,754.02   |       24 |      23
+(8 rows)
+
+--- 8. containers: restart e OOM ---
+/hydra-pay-distributed-gateway-1 restarts=0 oom=false
+/hydra-pay-distributed-ledger-1 restarts=0 oom=false
+/hydra-pay-distributed-notification-1 restarts=0 oom=false
+/hydra-pay-distributed-postgres-1 restarts=0 oom=false
+/hydra-pay-distributed-rabbitmq-1 restarts=0 oom=false
+/hydra-pay-distributed-redis-1 restarts=0 oom=false
+--- 9. redis ---
+expired_keys:612383
+evicted_keys:0
+keyspace_hits:5528
+keyspace_misses:805046
+used_memory_peak_human:127.46M
+maxmemory_human:175.00M

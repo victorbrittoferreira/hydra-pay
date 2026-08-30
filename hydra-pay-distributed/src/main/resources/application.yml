@@ -1,0 +1,159 @@
+spring:
+  application:
+    name: hydra-pay-distributed
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${HYDRA_DB_URL:jdbc:postgresql://localhost:5432/hydra_distributed}
+    username: ${HYDRA_DB_USER:hydra}
+    password: ${HYDRA_DB_PASSWORD:hydra}
+    hikari:
+      pool-name: HydraHikariPool
+      maximum-pool-size: ${HYDRA_DB_POOL_MAX:30}
+      minimum-idle: ${HYDRA_DB_POOL_MAX:30} 
+      connection-timeout: ${HYDRA_DB_POOL_CONN_TIMEOUT_MS:5000}
+      idle-timeout: ${HYDRA_DB_POOL_IDLE_TIMEOUT_MS:600000}
+      max-lifetime: ${HYDRA_DB_POOL_MAX_LIFETIME_MS:1800000}
+      leak-detection-threshold: ${HYDRA_DB_POOL_LEAK_DETECT_MS:0}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  sql:
+    init:
+      mode: always
+      platform: postgres
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+      repositories:
+        enabled: false
+  rabbitmq:
+    host: ${HYDRA_RABBIT_HOST:localhost}
+    port: ${HYDRA_RABBIT_PORT:5672}
+    username: ${HYDRA_RABBIT_USER:guest}
+    password: ${HYDRA_RABBIT_PASSWORD:guest}
+    publisher-confirm-type: correlated
+    # prefetch: 250 -> 50 em 16/08, REVERTIDO ao default em 17/08.
+    #
+    # A hipotese era que o mem_alarm do broker vinha de memoria presa em
+    # mensagens unacked (o 'unacked' saturava em 5.000 = ~20 consumidores x 250).
+    # Com prefetch 50 o teto de unacked caiu para 1.000, como previsto — e nao
+    # adiantou nada:
+    #
+    #   run 19:02 (prefetch 250): carga 19:02:52, alarme 19:13:08 -> 10min16s
+    #   run 23:44 (prefetch  50): carga 23:46:05, alarme 23:56:21 -> 10min16s
+    #
+    # Tempo ate o alarme IDENTICO, e o resultado piorou: falhas de 5,91% para
+    # 11,99%, p90 de 121,73 ms para 10.000 ms, transacoes de 816.684 para
+    # 635.196. Com menos batching o ledger drena mais devagar depois que o flow
+    # control aperta, entao a recuperacao fica pior.
+    #
+    # Conclusao por eliminacao: o teto do broker e a TAXA SUSTENTADA de
+    # mensagens, nao a profundidade da fila nem o unacked. 1.231 mensagens nao
+    # ocupam os 64 MB que separavam o repouso do alarme. O que consome e
+    # overhead do Erlang sob taxa alta. O lever certo e o watermark
+    # (ver rabbitmq.conf), nao o prefetch.
+    #
+    # Sem 'listener.simple.prefetch' aqui, vale o default do Spring Boot (250).
+    cache:
+      channel:
+          # Sobe o cache de canais reutilizáveis para acomodar o paralelismo
+          # 200 revertido para 50 em 02/08: subir o cache não resolveu — só trocou
+          # "esgota canal" (50) por "estoura heap" (200), sob RATE=1000/4min. O gargalo
+          # real é a falta de limite de concorrência em PaymentCommandPublisher.publish()
+          # (nenhum semáforo/bulkhead antes de bloquear em awaitConfirm por até 5s) — ver
+          # memória de projeto. Voltando ao valor validado.
+          size: 50
+          # CRÍTICO (Backpressure): Se os 200 canais estiverem ocupados, a Virtual Thread
+          # espera até 5 segundos por um canal livre em vez de criar um objeto novo e gerar OOM
+          checkout-timeout: 10000ms
+    connection-timeout: 10s
+
+server:
+  port: ${SERVER_PORT:8081}
+  tomcat:
+    # Backpressure / controle de admissão (02/08). Aplicado de forma IDÊNTICA no
+    # monolito — mesma política, arquiteturas diferentes.
+    # Com virtual threads não há pool de threads limitando concorrência: cada requisição
+    # em voo segura buffers de socket no heap, e nada impede 4.000 VUs entrarem juntas.
+    # Foi essa concorrência ilimitada que produziu o OutOfMemoryError, não o tamanho do heap.
+    # 1000 -> 1500 em 02/08. A derivação original ("1s de chegadas a RATE=1000") estava
+    # errada: confundia taxa de chegada com concorrência de conexões. Com keep-alive, o
+    # número de conexões é o de VUs do cliente, não a taxa.
+    # Regra atual: teto = demanda máxima de conexões do gerador + margem. O k6-stress.js
+    # pré-aloca 200 VUs (warmup) + 1000 (stress) = 1200, independentemente do RATE — e as
+    # VUs do warmup seguem segurando socket quando o stress começa. Com teto 1000, exatamente
+    # 200 requisições morriam no timeout de 30s, em ambos os runs (RATE=100 e RATE=200),
+    # sempre concentradas na transição warmup->stress. Artefato do teto, não do sistema.
+    # 1500 cobre 1200 + margem. Custo ~48 MB de buffers, contra 120 MB de folga no gateway.
+    # A proteção contra o OOM original continua: aquele cenário usava k6-baseline.js, que
+    # pré-aloca até 4000 VUs.
+    max-connections: 1500
+    accept-count: 100
+
+management:
+  server:
+    # Actuator em connector próprio (02/08). Idêntico no monolito.
+    # Na porta da aplicação, o healthcheck abre uma conexão NOVA a cada 10s e fica preso
+    # na backlog quando o max-connections satura — o container era marcado unhealthy
+    # enquanto processava normalmente (0 ERROR, fila drenada, 9% de CPU). Conector
+    # separado tem seu próprio limite de conexões, então o healthcheck nunca é privado
+    # de slot pelo tráfego da aplicação.
+    port: ${MANAGEMENT_SERVER_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        # 23/08: 'metrics' acrescentado, IDENTICO nos dois sistemas.
+        # POR QUE: nao havia como medir o heap efetivamente usado -- o actuator
+        # so expunha health/info e a imagem e JRE, sem jcmd. Sem esse numero,
+        # qualquer decisao sobre reduzir -Xmx e palpite. Medido em 22/08 que o
+        # NAO-HEAP domina (notification: 233 MiB de nao-heap contra 128m de
+        # heap), entao cortar heap pode liberar pouco e piorar o GC -- mas isso
+        # precisa ser confirmado por servico, nao assumido.
+        # CUSTO: o endpoint so responde quando consultado; nao ha coleta ativa.
+        # Consultar FORA da janela de carga para nao virar mais um caso de
+        # instrumentacao que interfere na medicao (ver A5).
+        include: health,info,metrics
+  tracing:
+    enabled: false
+    sampling:
+      probability: 1.0
+
+
+
+hydra:
+  # 23/08 (0-ZERO-H): teto de requisicoes EM VOO no /payment; acima, 503
+  # imediato. Ver A25 -- o gargalo medido era admissao, nao recurso: 245 ms de
+  # servico com 178 simultaneas e picos de 1.500, com o pool de banco vazio.
+  # 500 = ~2x a concorrencia natural (Lei de Little: 1000/s x 0,245 s = 245).
+  # Identico no outro sistema (regra 4). Desligar: 0.
+  admission:
+    max-in-flight: ${HYDRA_ADMISSION_MAX:500}
+  role: ${HYDRA_ROLE:gateway}
+  queues:
+    payment-commands: ${HYDRA_PAYMENT_COMMANDS_QUEUE:hydra.payment.commands}
+    payment-notifications: ${HYDRA_PAYMENT_NOTIFICATIONS_QUEUE:hydra.payment.notifications}
+  redis:
+    cache-enabled: ${HYDRA_REDIS_CACHE_ENABLED:true}
+    # 23/08: fallback ao banco no cache miss. Custo medido isoladamente em ~17%
+    # de vazao (789.249 sem ele contra 656.844 com ele, mesma configuracao).
+    # Mantido LIGADO: sem ele reaparecem 21.315 pagamentos duplicados por run.
+    fallback-db: ${HYDRA_FALLBACK_DB:false}
+    idempotency-ttl: PT5M
+    key-prefix: hydra:idempotency
+  hydra:
+    executor:
+      max-concurrent-threads: 10
+
+logging:
+  level:
+    root: WARN
+    org.springframework.web: WARN

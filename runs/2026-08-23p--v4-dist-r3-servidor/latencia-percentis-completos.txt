@@ -1,0 +1,9 @@
+   n    | media  |  p50  |  p90   |   p95   |   p99   |  p999   |   max   
+--------+--------+-------+--------+---------+---------+---------+---------
+ 765712 | 3527.4 | 543.7 | 9140.1 | 23401.7 | 30518.8 | 31678.1 | 35251.7
+(1 row)
+
+
+NOTA: extraido em 23/08 ~21:50, com o banco do run r3 ainda no ar (nao houve `down -v`
+depois do run). Os bancos de r1 (23l) e r2 (23n) ja foram destruidos, entao o p99 destes
+DOIS runs NAO existe e nao e recuperavel. So r3 tem percentis completos.

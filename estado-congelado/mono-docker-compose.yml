@@ -1,0 +1,121 @@
+
+services:
+  postgres:
+    image: postgres:16
+    # max_connections 1000 -> 200 em 16/08: o pool do app caiu para 100, então 1000
+    # era teto morto — e não é gratuito, o postgres dimensiona tabelas de lock e
+    # estruturas de shared memory por max_connections. 200 dá folga para o pool de
+    # 100 mais conexões administrativas.
+    command: postgres -c max_connections=200 -c shared_buffers=375MB -c synchronous_commit=on
+    environment:
+      POSTGRES_DB: hydra_monolith
+      POSTGRES_USER: hydra
+      POSTGRES_PASSWORD: hydra
+    ports:
+      - "5434:5432"
+    deploy:
+      resources:
+        limits:
+          # 2 -> 1 em 02/08; 1 -> 2 em 16/08 (revertido).
+          #
+          # A justificativa de 02/08 ("postgres em ~0,2% de CPU sob RATE=1000") veio de
+          # um run sobre WiFi degradado e com --out csv ligado — a carga nunca chegava
+          # ao servidor, então o banco parecia ocioso. Medição inválida.
+          #
+          # Sobre cabo, a 1000 rps (249 amostras): postgres p50 30,8% / p95 101,7% /
+          # max 105,6% de 1,0 CPU — saturado e estourando o teto — enquanto o app
+          # usava 35,2% dos 3,0 dele. O banco é o gargalo do monolito.
+          cpus: '2'
+          # 1.5GB -> 1400M em 16/08. Dois motivos:
+          # (1) "1.5GB" virava 1536 MiB e "1GB" 1024 MiB, somando 2560 MiB — o
+          #     monolito tinha 60 MiB A MAIS de orçamento que o distribuído, que
+          #     soma exatamente 2500 MiB. Agora 1400 + 1100 = 2500, simétrico.
+          # (2) com o pool caindo de 400 para 100 conexões, o postgres devolve
+          #     ~450 MiB de backends (~1,5 MiB cada). 1400 MiB sobra com folga
+          #     para shared_buffers 375MB + 100 conexões.
+          memory: 1400M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hydra -d hydra_monolith"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment:
+      HYDRA_DB_URL: jdbc:postgresql://postgres:5432/hydra_monolith
+      HYDRA_DB_USER: hydra
+      HYDRA_DB_PASSWORD: hydra
+      SERVER_PORT: 8080
+      # 768m -> 740m em 16/08. A regra de percentual ("mono usa 3/4 do limite,
+      # dist usa 2/3") foi abandonada: percentual é fisicamente errado em container
+      # pequeno, porque o não-heap NÃO escala com o heap.
+      #
+      # Regra em vigor, idêntica nos dois sistemas:
+      #     heap = limite_do_container - não_heap_medido - margem(60 MiB)
+      #
+      # Não-heap medido via /proc/1/smaps (a imagem não tem jcmd), 16/08:
+      #     ocioso     208,4 MiB
+      #     SOB CARGA  265,5 MiB   <- +57,1 MiB (buffers de socket por conexão,
+      #                                stacks de carrier threads, pico de GC)
+      #
+      # 768m -> 740m -> 690m. O passo para 740m usou o não-heap OCIOSO e por isso
+      # ainda era grande demais: sob carga o container encostou em 1003,7 MiB de
+      # 1024, com o heap tocado em 738,2 de 740. Sobravam 20 MiB até o OOM-kill.
+      #     1024 - 265,5 - 60 = 698  ->  690m
+      #
+      # O heap ficar "cheio" NÃO prova que precisa de 740m: com -Xms = -Xmx o G1
+      # compromete tudo no início e usa o espaço antes de coletar de verdade.
+      # Reduzir custa GC, não OOM.
+      #
+      # ActiveProcessorCount acompanha o novo teto de CPU (3 -> 2).
+      JAVA_TOOL_OPTIONS: "-Xms690m -Xmx690m -XX:+UseG1GC -XX:ActiveProcessorCount=2 -Dspring.threads.virtual.enabled=true"
+      # 400 -> 100 em 16/08. Medido sob carga: 157 active + 167 "idle in transaction"
+      # + 77 idle = 324 conexões concorrentes disputando 1 CPU de postgres. Isso é
+      # thrashing de context switch, não paralelismo — e cada backend custa ~1,5 MiB
+      # no postgres, que também estava em 100% de memória.
+      # 100 continua generoso para 2 CPUs de banco e devolve ~450 MiB ao postgres.
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "100"
+      # minimum-idle 0 (16/08): sem isto o Hikari iguala o mínimo ao máximo e
+      # mantém as 400 conexões abertas em repouso — medido em pg_stat_activity:
+      # 400 idle com o sistema parado. As conexões devem crescer sob demanda.
+      # O TETO (400) segue diferente do distribuído de propósito: as duas
+      # arquiteturas operam de forma distinta e o monolito concentra num processo
+      # o trabalho que lá está repartido em três serviços.
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
+    deploy:
+      resources:
+        limits:
+          # 2 -> 3 em 02/08; 3 -> 2 em 16/08.
+          # Medido sob carga a 1000 rps (249 amostras): o app usava p50 31,4% /
+          # p95 105,5% dos 300% alocados — 35,2% do teto — enquanto o postgres ao
+          # lado marcava p95 101,7% de 100%. Estava sobrando CPU num lado e
+          # faltando no outro. O 1,0 CPU devolvido vai para o postgres.
+          # Orçamento total do monolito continua 4,0 CPU (2 app + 2 postgres).
+          cpus: '2'
+          # 1GB (=1024 MiB) -> 1100M em 16/08, com os 60 MiB de excesso de orçamento
+          # devolvidos e mais 40 MiB vindos do postgres, que sobra com o pool menor.
+          # Com heap 690m e não-heap sob carga de 265,5 MiB: 955,5 MiB usados de
+          # 1100 -> margem de ~144 MiB. No run das 22:35 a margem era de 20 MiB.
+          memory: 1100M
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8082:8080"
+      # actuator em connector proprio; 9092 no host para nao colidir com o dist (9091)
+      - "9092:9090"
+    # Healthcheck adicionado em 16/08 — o app do monolito era o único serviço dos
+    # dois sistemas sem nenhum, então não dava para usar "healthy" como portão de
+    # início de run. Idêntico ao dos serviços do distribuído.
+    # Usa a porta 9090 (connector próprio do actuator) de propósito: na porta da
+    # aplicação o healthcheck abre conexão nova a cada 10s e fica preso na backlog
+    # quando o max-connections satura, marcando o container unhealthy sob carga.
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:9090/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped

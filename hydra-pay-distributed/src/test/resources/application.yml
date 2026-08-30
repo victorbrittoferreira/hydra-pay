@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:hydra_distributed_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+  sql:
+    init:
+      mode: never
+  rabbitmq:
+    dynamic: false
+    listener:
+      simple:
+        auto-startup: false
+
+hydra:
+  queues:
+    payment-commands: hydra.payment.commands
+    payment-notifications: hydra.payment.notifications
+  redis:
+    cache-enabled: false

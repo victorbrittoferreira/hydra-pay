@@ -1,0 +1,23 @@
+sistema: dist
+url: http://10.0.0.1:8081
+modo: stress
+rate: 1000
+duration: 15m
+rotulo: 2026-08-23p--v4-dist-r3
+inicio: 2026-08-23T21:21:31-03:00
+profile: realista
+hot_accounts: 3
+hot_ratio: 0.30
+retry: 1
+nota: commit do repo deve ser conferido no notebook SERVIDOR, não neste cliente
+no_csv: 1
+dashboard: 0
+http_timeout: 30s
+replay_ratio: 0.05
+replay_age: 300
+valor_modo: variado
+hot_debito_ratio: 0.35
+retry_max: 3
+rejeita_ratio: 0.03
+k6_exit_code: 0
+fim: 2026-08-23T21:37:33-03:00
